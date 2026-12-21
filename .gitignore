@@ -1,0 +1,50 @@
+# ───────── Dependencies ─────────
+node_modules/
+
+# ───────── Build output ─────────
+dist/
+build/
+*.tsbuildinfo
+
+# ───────── Environment & secrets ─────────
+# Chỉ commit .env.example (không chứa secret thật)
+.env
+.env.*
+!.env.example
+
+# ───────── Logs ─────────
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ───────── Test & coverage ─────────
+coverage/
+.nyc_output/
+
+# ───────── IDE / Editor ─────────
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
+# ───────── OS files ─────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ───────── Misc ─────────
+*.pid
+*.seed
+tmp/
+temp/
+
+# ───────── Prisma ─────────
+# KHÔNG ignore prisma/migrations/ — cần commit để đồng bộ schema giữa các môi trường.
+# Prisma Client được sinh vào node_modules nên đã được ignore ở trên.
+*.db
+*.db-journal

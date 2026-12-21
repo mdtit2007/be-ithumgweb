@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum EventAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum RsvpStatus {
+  PENDING
+  YES
+  NO
+  LATE
+}
+
+enum AdminCheckIn {
+  UNCHECKED
+  PRESENT
+  ABSENT
+}
+
+enum FinalStatus {
+  PENDING
+  PRESENT
+  EXCUSED_ABSENT
+  UNEXCUSED_ABSENT
+}
+
+// ───────────────────────── Models ─────────────────────────
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  role         Role     @default(MEMBER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  createdEvents Event[]           @relation("EventCreator")
+  eventLogs     EventLog[]        @relation("LogActor")
+  attendances   EventAttendance[]
+
+  @@map("users")
+}
+
+model Event {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String    @unique
+  description String    @db.Text
+  startTime   DateTime  @map("start_time")
+  endTime     DateTime  @map("end_time")
+  location    String?
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  createdBy   User              @relation("EventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  attendances EventAttendance[]
+
+  @@index([createdById])
+  @@index([startTime])
+  @@map("events")
+}
+
+// Audit log: cố ý KHÔNG có FK tới Event để log vẫn tồn tại sau khi Event bị xoá (action = DELETE).
+model EventLog {
+  id        String      @id @default(uuid()) @db.Uuid
+  eventId   String      @map("event_id") @db.Uuid
+  actorId   String      @map("actor_id") @db.Uuid
+  action    EventAction
+  oldData   Json?       @map("old_data")
+  newData   Json?       @map("new_data")
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  actor User @relation("LogActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([eventId, createdAt])
+  @@index([actorId])
+  @@map("event_logs")
+}
+
+model EventAttendance {
+  id                  String       @id @default(uuid()) @db.Uuid
+  eventId             String       @map("event_id") @db.Uuid
+  userId              String       @map("user_id") @db.Uuid
+  rsvpStatus          RsvpStatus   @default(PENDING) @map("rsvp_status")
+  rsvpReason          String?      @map("rsvp_reason")
+  expectedLateMinutes Int?         @map("expected_late_minutes")
+  adminCheckIn        AdminCheckIn @default(UNCHECKED) @map("admin_check_in")
+  finalStatus         FinalStatus  @default(PENDING) @map("final_status")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_attendances")
+}

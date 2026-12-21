@@ -1,0 +1,947 @@
+###############################################################################
+#  api-tests.http  —  REST Client (VS Code: humao.rest-client)
+#
+#  CÁCH DÙNG
+#   1. Chạy DB + migrate + seed + `npm run start:dev` (xem hướng dẫn trong chat).
+#   2. Chạy các request THEO THỨ TỰ TỪ TRÊN XUỐNG (bấm "Send Request" trên từng request).
+#      Các request có `# @name xxx` lưu lại token / id cho các request phía sau dùng.
+#   3. Mọi response thành công có dạng  { "success": true,  "data": ... }
+#      Mọi response lỗi có dạng         { "success": false, "statusCode", "message", "errors"? }
+#
+#  Tài khoản seed:  admin@example.com / Admin@123456
+#                   member1..5@example.com / Member@123456
+#
+#  Nhóm Use Case:
+#   UC1  Xem & Tạo sự kiện        UC2  Cập nhật sự kiện
+#   UC3  Xoá 1 / nhiều sự kiện    UC4  RSVP (Member) & Điểm danh (Admin)
+###############################################################################
+
+@baseUrl = http://localhost:3000/api
+
+# ---- Token (lấy từ các request login bên dưới) ----
+@adminToken   = {{loginAdmin.response.body.data.accessToken}}
+@member1Token = {{loginMember1.response.body.data.accessToken}}
+@member2Token = {{loginMember2.response.body.data.accessToken}}
+@member3Token = {{loginMember3.response.body.data.accessToken}}
+@member4Token = {{loginMember4.response.body.data.accessToken}}
+@member5Token = {{loginMember5.response.body.data.accessToken}}
+
+# ---- User id (lấy từ GET /auth/me) ----
+@adminId   = {{meAdmin.response.body.data.id}}
+@member1Id = {{meMember1.response.body.data.id}}
+@member2Id = {{meMember2.response.body.data.id}}
+@member3Id = {{meMember3.response.body.data.id}}
+@member4Id = {{meMember4.response.body.data.id}}
+@member5Id = {{meMember5.response.body.data.id}}
+
+# ---- Event id (lấy từ các request tạo event) ----
+@eventId    = {{createEvent.response.body.data.id}}
+@delAId     = {{createDelA.response.body.data.id}}
+@delBId     = {{createDelB.response.body.data.id}}
+@delCId     = {{createDelC.response.body.data.id}}
+@ongoingId  = {{createOngoing.response.body.data.id}}
+@endedId    = {{createEnded.response.body.data.id}}
+@unknownId  = 00000000-0000-4000-8000-000000000000
+
+
+###############################################################################
+#  0. AUTH
+###############################################################################
+
+### [Auth] Login ADMIN  -> 200 { accessToken }
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "Admin@123456"
+}
+
+### [Auth] Login MEMBER 1..5  -> 200
+# @name loginMember1
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "member1@example.com", "password": "Member@123456" }
+
+###
+# @name loginMember2
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "member2@example.com", "password": "Member@123456" }
+
+###
+# @name loginMember3
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "member3@example.com", "password": "Member@123456" }
+
+###
+# @name loginMember4
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "member4@example.com", "password": "Member@123456" }
+
+###
+# @name loginMember5
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "member5@example.com", "password": "Member@123456" }
+
+### [Auth] /me của từng user (lưu id)  -> 200
+# @name meAdmin
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{adminToken}}
+
+###
+# @name meMember1
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{member1Token}}
+
+###
+# @name meMember2
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{member2Token}}
+
+###
+# @name meMember3
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{member3Token}}
+
+###
+# @name meMember4
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{member4Token}}
+
+###
+# @name meMember5
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{member5Token}}
+
+### [Auth][EDGE] Sai mật khẩu  -> 401 "Invalid email or password"
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "wrong-password" }
+
+### [Auth][EDGE] Email không tồn tại  -> 401 (cùng message với sai mật khẩu)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "ghost@example.com", "password": "Admin@123456" }
+
+### [Auth][EDGE] Body sai (email không hợp lệ, thiếu password, field thừa)  -> 400 + errors[]
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "not-an-email", "unknown": 1 }
+
+### [Auth][EDGE] /me không có token  -> 401
+GET {{baseUrl}}/auth/me
+
+### [Auth][EDGE] /me token rác  -> 401
+GET {{baseUrl}}/auth/me
+Authorization: Bearer abc.def.ghi
+
+
+###############################################################################
+#  UC1. XEM & TẠO SỰ KIỆN
+###############################################################################
+
+### [UC1] Tạo sự kiện chính (ADMIN)  -> 201, status = UPCOMING
+# @name createEvent
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Main Event {{$timestamp}}",
+  "description": "Sự kiện chính dùng để test RSVP và điểm danh.",
+  "startTime": "{{$datetime iso8601 2 d}}",
+  "endTime": "{{$datetime iso8601 50 h}}",
+  "location": "Phòng họp A2"
+}
+
+### [UC1] Tạo sự kiện không có location (optional)  -> 201, location = null
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP No Location {{$timestamp}}",
+  "description": "Sự kiện không có địa điểm cụ thể.",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 74 h}}"
+}
+
+### [UC1] Danh sách sự kiện (ADMIN)  -> 200, mỗi item có status
+GET {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+
+### [UC1] Danh sách sự kiện (MEMBER)  -> 200
+GET {{baseUrl}}/events
+Authorization: Bearer {{member1Token}}
+
+### [UC1] Chi tiết sự kiện  -> 200
+GET {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{member1Token}}
+
+### [UC1][EDGE] Danh sách không có token  -> 401
+GET {{baseUrl}}/events
+
+### [UC1][EDGE] id không phải UUID  -> 400
+GET {{baseUrl}}/events/not-a-uuid
+Authorization: Bearer {{adminToken}}
+
+### [UC1][EDGE] id không tồn tại  -> 404 "Sự kiện không tồn tại"
+GET {{baseUrl}}/events/{{unknownId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC1][EDGE] Tiêu đề trùng  -> 409 "Tiêu đề sự kiện đã tồn tại"
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "{{createEvent.response.body.data.title}}",
+  "description": "Cố tình tạo trùng tiêu đề.",
+  "startTime": "{{$datetime iso8601 4 d}}",
+  "endTime": "{{$datetime iso8601 100 h}}"
+}
+
+### [UC1][EDGE] startTime < now + 1h (30 phút nữa)  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Too Soon {{$timestamp}}",
+  "description": "Bắt đầu quá sớm so với quy định 1 giờ.",
+  "startTime": "{{$datetime iso8601 30 m}}",
+  "endTime": "{{$datetime iso8601 5 h}}"
+}
+
+### [UC1][EDGE] startTime trong quá khứ  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Past {{$timestamp}}",
+  "description": "Bắt đầu trong quá khứ.",
+  "startTime": "{{$datetime iso8601 -1 d}}",
+  "endTime": "{{$datetime iso8601 5 h}}"
+}
+
+### [UC1][EDGE] endTime <= startTime  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP End Before Start {{$timestamp}}",
+  "description": "Kết thúc trước khi bắt đầu.",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 2 d}}"
+}
+
+### [UC1][EDGE] description < 10 ký tự  -> 400 Validation failed
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Short Desc {{$timestamp}}",
+  "description": "ngắn",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 74 h}}"
+}
+
+### [UC1][EDGE] title toàn khoảng trắng  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "     ",
+  "description": "Tiêu đề chỉ có khoảng trắng.",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 74 h}}"
+}
+
+### [UC1][EDGE] Thiếu field bắt buộc  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "HTTP Missing Fields" }
+
+### [UC1][EDGE] Thời gian sai định dạng ISO 8601  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Bad Date {{$timestamp}}",
+  "description": "Thời gian không đúng định dạng ISO.",
+  "startTime": "ngày mai 9h sáng",
+  "endTime": "2099-13-45T99:00:00Z"
+}
+
+### [UC1][EDGE] Field lạ (forbidNonWhitelisted)  -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Extra Field {{$timestamp}}",
+  "description": "Có field không được phép.",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 74 h}}",
+  "createdById": "hacker"
+}
+
+### [UC1][EDGE] MEMBER không được tạo sự kiện  -> 403
+POST {{baseUrl}}/events
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Member Create {{$timestamp}}",
+  "description": "Member không có quyền tạo.",
+  "startTime": "{{$datetime iso8601 3 d}}",
+  "endTime": "{{$datetime iso8601 74 h}}"
+}
+
+### [UC1][EDGE] Tạo không có token  -> 401
+POST {{baseUrl}}/events
+Content-Type: application/json
+
+{ "title": "x" }
+
+
+###############################################################################
+#  SETUP — các sự kiện phụ dùng cho UC2/UC3/UC4 (chạy 1 lần)
+###############################################################################
+
+### [Setup] 3 sự kiện để xoá (A: xoá đơn, B+C: xoá hàng loạt)  -> 201
+# @name createDelA
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Delete A {{$timestamp}}",
+  "description": "Sự kiện dùng để test xoá đơn.",
+  "startTime": "{{$datetime iso8601 5 d}}",
+  "endTime": "{{$datetime iso8601 122 h}}"
+}
+
+###
+# @name createDelB
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Delete B {{$timestamp}}",
+  "description": "Sự kiện dùng để test xoá hàng loạt B.",
+  "startTime": "{{$datetime iso8601 5 d}}",
+  "endTime": "{{$datetime iso8601 122 h}}"
+}
+
+###
+# @name createDelC
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Delete C {{$timestamp}}",
+  "description": "Sự kiện dùng để test xoá hàng loạt C.",
+  "startTime": "{{$datetime iso8601 5 d}}",
+  "endTime": "{{$datetime iso8601 122 h}}"
+}
+
+### [Setup] Sự kiện "ĐANG DIỄN RA" (tạo bình thường rồi đẩy lùi thời gian bằng SQL)  -> 201
+# @name createOngoing
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Ongoing {{$timestamp}}",
+  "description": "Sẽ được chỉnh DB để thành sự kiện đang diễn ra.",
+  "startTime": "{{$datetime iso8601 6 d}}",
+  "endTime": "{{$datetime iso8601 146 h}}"
+}
+
+### [Setup] Sự kiện "ĐÃ KẾT THÚC"  -> 201
+# @name createEnded
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Ended {{$timestamp}}",
+  "description": "Sẽ được chỉnh DB để thành sự kiện đã kết thúc.",
+  "startTime": "{{$datetime iso8601 7 d}}",
+  "endTime": "{{$datetime iso8601 170 h}}"
+}
+
+###############################################################################
+#  >>> CHẠY SQL NÀY TRONG TERMINAL (API không cho tạo sự kiện trong quá khứ) <<<
+#
+#  docker compose exec postgres psql -U eventapp -d event_attendance -c "UPDATE events SET start_time = now() - interval '1 hour',  end_time = now() + interval '1 hour'  WHERE title LIKE 'HTTP Ongoing%';"
+#  docker compose exec postgres psql -U eventapp -d event_attendance -c "UPDATE events SET start_time = now() - interval '3 hours', end_time = now() - interval '2 hours' WHERE title LIKE 'HTTP Ended%';"
+#
+#  (Nếu đổi POSTGRES_USER / POSTGRES_DB trong .env thì sửa lại cho khớp.)
+###############################################################################
+
+### [Setup] Kiểm tra status sau khi chỉnh SQL  -> ONGOING
+GET {{baseUrl}}/events/{{ongoingId}}
+Authorization: Bearer {{adminToken}}
+
+### [Setup] Kiểm tra status sau khi chỉnh SQL  -> ENDED
+GET {{baseUrl}}/events/{{endedId}}
+Authorization: Bearer {{adminToken}}
+
+
+###############################################################################
+#  UC2. CẬP NHẬT SỰ KIỆN  (PUT /events/:id — gửi field nào, cập nhật field đó)
+###############################################################################
+
+### [UC2][EDGE] Không có thay đổi (dữ liệu y hệt)  -> 400 "Thông tin không có thay đổi"
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "{{createEvent.response.body.data.title}}",
+  "description": "{{createEvent.response.body.data.description}}",
+  "startTime": "{{createEvent.response.body.data.startTime}}"
+}
+
+### [UC2][EDGE] Body rỗng  -> 400 "Thông tin không có thay đổi"
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+### [UC2][EDGE] description < 10 ký tự  -> 400
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "description": "ngắn" }
+
+### [UC2][EDGE] startTime mới < now + 1h  -> 400
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "startTime": "{{$datetime iso8601 20 m}}"
+}
+
+### [UC2][EDGE] startTime mới không trước endTime hiện tại  -> 400
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "startTime": "{{$datetime iso8601 10 d}}"
+}
+
+### [UC2][EDGE] endTime mới <= startTime hiện tại  -> 400
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "endTime": "{{$datetime iso8601 3 h}}"
+}
+
+### [UC2][EDGE] Đổi sang tiêu đề của sự kiện khác  -> 409
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "{{createDelA.response.body.data.title}}"
+}
+
+### [UC2][EDGE] Sự kiện ĐANG DIỄN RA  -> 400 "đã diễn ra hoặc kết thúc"
+PUT {{baseUrl}}/events/{{ongoingId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "HTTP Ongoing renamed {{$timestamp}}" }
+
+### [UC2][EDGE] Sự kiện ĐÃ KẾT THÚC  -> 400
+PUT {{baseUrl}}/events/{{endedId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "HTTP Ended renamed {{$timestamp}}" }
+
+### [UC2][EDGE] id không tồn tại  -> 404
+PUT {{baseUrl}}/events/{{unknownId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Does not matter {{$timestamp}}" }
+
+### [UC2][EDGE] id không phải UUID  -> 400
+PUT {{baseUrl}}/events/abc
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Does not matter" }
+
+### [UC2][EDGE] MEMBER không được sửa  -> 403
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "title": "Hacked title {{$timestamp}}" }
+
+### [UC2][EDGE] Field lạ  -> 400
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "title": "Valid title {{$timestamp}}", "createdById": "x" }
+
+### [UC2] Cập nhật hợp lệ (đổi title + location)  -> 200 (EventLog UPDATE được ghi)
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Main Event (đã sửa) {{$timestamp}}",
+  "location": "Hội trường lớn"
+}
+
+### [UC2] Cập nhật hợp lệ (đổi giờ, vẫn >= now + 1h)  -> 200
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "startTime": "{{$datetime iso8601 2 d}}",
+  "endTime": "{{$datetime iso8601 52 h}}"
+}
+
+### [UC2] Xoá location bằng null / chuỗi rỗng  -> 200 (location = null)
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "location": "" }
+
+### [UC2] Cập nhật lại location để các bước sau có dữ liệu đẹp  -> 200
+PUT {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "location": "Phòng họp A2" }
+
+
+###############################################################################
+#  UC4 (phần 1). RSVP — MEMBER  (chạy TRƯỚC UC3 vì dùng eventId chính)
+###############################################################################
+
+### [UC4] member1 -> YES  -> 200 (reason/minutes = null)
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+### [UC4] member2 -> NO + lý do >= 10 ký tự  -> 200
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member2Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "NO", "rsvpReason": "Tôi có lịch công tác đột xuất." }
+
+### [UC4] member3 -> LATE + số phút (không lý do)  -> 200
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member3Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE", "expectedLateMinutes": 15 }
+
+### [UC4] Đổi ý: member1 YES -> LATE (+ lý do)  -> 200, vẫn chỉ 1 bản ghi (upsert)
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE", "expectedLateMinutes": 30, "rsvpReason": "Kẹt xe trên đường đến." }
+
+### [UC4] member1 đổi lại YES  -> 200 (reason & minutes bị xoá)
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES", "rsvpReason": "sẽ bị bỏ qua", "expectedLateMinutes": 5 }
+
+### [UC4][EDGE] NO thiếu lý do  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "NO" }
+
+### [UC4][EDGE] NO lý do chỉ có khoảng trắng  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "NO", "rsvpReason": "          " }
+
+### [UC4][EDGE] NO lý do < 10 ký tự  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "NO", "rsvpReason": "bận" }
+
+### [UC4][EDGE] LATE thiếu expectedLateMinutes  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE" }
+
+### [UC4][EDGE] LATE expectedLateMinutes = 0  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE", "expectedLateMinutes": 0 }
+
+### [UC4][EDGE] LATE expectedLateMinutes không phải số nguyên  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE", "expectedLateMinutes": 7.5 }
+
+### [UC4][EDGE] LATE có lý do nhưng < 10 ký tự  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "LATE", "expectedLateMinutes": 10, "rsvpReason": "xe hỏng" }
+
+### [UC4][EDGE] rsvpStatus = PENDING (không được gửi)  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "PENDING" }
+
+### [UC4][EDGE] rsvpStatus không hợp lệ  -> 400
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{member4Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "MAYBE" }
+
+### [UC4][EDGE] ADMIN không được RSVP  -> 403
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+### [UC4][EDGE] RSVP không có token  -> 401
+POST {{baseUrl}}/events/{{eventId}}/rsvp
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+### [UC4][EDGE] Sự kiện không tồn tại  -> 404
+POST {{baseUrl}}/events/{{unknownId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+### [UC4][EDGE] Sự kiện ĐANG DIỄN RA — không được RSVP  -> 400
+POST {{baseUrl}}/events/{{ongoingId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+### [UC4][EDGE] Sự kiện ĐÃ KẾT THÚC — không được RSVP  -> 400
+POST {{baseUrl}}/events/{{endedId}}/rsvp
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "rsvpStatus": "YES" }
+
+
+###############################################################################
+#  UC4 (phần 2). DANH SÁCH ĐIỂM DANH — ADMIN
+###############################################################################
+
+### [UC4] Mặc định = confirmed  -> 200, chỉ YES (member1) và LATE (member3)
+GET {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+
+### [UC4] filter=confirmed  -> 200 (kèm rsvpReason + expectedLateMinutes)
+GET {{baseUrl}}/events/{{eventId}}/attendances?filter=confirmed
+Authorization: Bearer {{adminToken}}
+
+### [UC4] filter=all  -> 200, đủ 5 MEMBER; member4, member5 là PENDING
+GET {{baseUrl}}/events/{{eventId}}/attendances?filter=all
+Authorization: Bearer {{adminToken}}
+
+### [UC4][EDGE] filter không hợp lệ  -> 400
+GET {{baseUrl}}/events/{{eventId}}/attendances?filter=everything
+Authorization: Bearer {{adminToken}}
+
+### [UC4][EDGE] MEMBER không được xem danh sách  -> 403
+GET {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{member1Token}}
+
+### [UC4][EDGE] Sự kiện không tồn tại  -> 404
+GET {{baseUrl}}/events/{{unknownId}}/attendances
+Authorization: Bearer {{adminToken}}
+
+
+###############################################################################
+#  UC4 (phần 3). ĐIỂM DANH — ADMIN  (PATCH, cho đến khi sự kiện kết thúc)
+###############################################################################
+
+### [UC4][EDGE] items rỗng  -> 400
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [] }
+
+### [UC4][EDGE] adminCheckIn = UNCHECKED không hợp lệ  -> 400
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member1Id}}", "adminCheckIn": "UNCHECKED" } ] }
+
+### [UC4][EDGE] userId không phải UUID  -> 400
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "abc", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4][EDGE] Trùng userId trong 1 lô  -> 400
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" },
+    { "userId": "{{member1Id}}", "adminCheckIn": "ABSENT" }
+  ]
+}
+
+### [UC4][EDGE] userId là ADMIN (không phải MEMBER)  -> 400, không ghi gì
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" },
+    { "userId": "{{adminId}}",   "adminCheckIn": "ABSENT" }
+  ]
+}
+
+### [UC4][EDGE] userId không tồn tại  -> 400, không ghi gì
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{unknownId}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4][EDGE] MEMBER không được điểm danh  -> 403
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4][EDGE] Sự kiện không tồn tại  -> 404
+PATCH {{baseUrl}}/events/{{unknownId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4][EDGE] Sự kiện ĐÃ KẾT THÚC — không được điểm danh  -> 400
+PATCH {{baseUrl}}/events/{{endedId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4] Điểm danh sự kiện ĐANG DIỄN RA vẫn được  -> 200
+PATCH {{baseUrl}}/events/{{ongoingId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4] Điểm danh hàng loạt  -> 200
+#  member1 (YES)     + PRESENT -> finalStatus PRESENT
+#  member2 (NO)      + ABSENT  -> EXCUSED_ABSENT      (vắng có phép)
+#  member3 (LATE)    + ABSENT  -> UNEXCUSED_ABSENT    (vắng không phép)
+#  member4 (PENDING) + PRESENT -> PRESENT             (không RSVP nhưng có mặt)
+#  member5 (PENDING) + ABSENT  -> UNEXCUSED_ABSENT
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "userId": "{{member1Id}}", "adminCheckIn": "PRESENT" },
+    { "userId": "{{member2Id}}", "adminCheckIn": "ABSENT" },
+    { "userId": "{{member3Id}}", "adminCheckIn": "ABSENT" },
+    { "userId": "{{member4Id}}", "adminCheckIn": "PRESENT" },
+    { "userId": "{{member5Id}}", "adminCheckIn": "ABSENT" }
+  ]
+}
+
+### [UC4] Điểm danh lại (sửa quyết định): member3 -> PRESENT  -> 200
+PATCH {{baseUrl}}/events/{{eventId}}/attendances
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "items": [ { "userId": "{{member3Id}}", "adminCheckIn": "PRESENT" } ] }
+
+### [UC4] Kiểm tra kết quả cuối cùng (filter=all)  -> 200
+GET {{baseUrl}}/events/{{eventId}}/attendances?filter=all
+Authorization: Bearer {{adminToken}}
+
+
+###############################################################################
+#  UC3. XOÁ 1 / NHIỀU SỰ KIỆN
+###############################################################################
+
+### [UC3][EDGE] Xoá đơn — id không phải UUID  -> 400
+DELETE {{baseUrl}}/events/abc
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] Xoá đơn — id không tồn tại  -> 404
+DELETE {{baseUrl}}/events/{{unknownId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] Xoá đơn — sự kiện ĐANG DIỄN RA  -> 400
+DELETE {{baseUrl}}/events/{{ongoingId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] Xoá đơn — sự kiện ĐÃ KẾT THÚC  -> 400
+DELETE {{baseUrl}}/events/{{endedId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] MEMBER không được xoá  -> 403
+DELETE {{baseUrl}}/events/{{delAId}}
+Authorization: Bearer {{member1Token}}
+
+### [UC3][EDGE] Xoá không có token  -> 401
+DELETE {{baseUrl}}/events/{{delAId}}
+
+### [UC3] Xoá đơn hợp lệ (Delete A)  -> 200 { deletedCount: 1, ids: [...] }
+DELETE {{baseUrl}}/events/{{delAId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] Xoá lại cùng id  -> 404
+DELETE {{baseUrl}}/events/{{delAId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3][EDGE] Bulk — ids rỗng  -> 400
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": [] }
+
+### [UC3][EDGE] Bulk — thiếu field ids  -> 400
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+### [UC3][EDGE] Bulk — có id không phải UUID  -> 400
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "not-a-uuid"] }
+
+### [UC3][EDGE] Bulk — có id trùng nhau  -> 400
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "{{delBId}}"] }
+
+### [UC3][EDGE] Bulk — có 1 id không tồn tại  -> 404, KHÔNG xoá B
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "{{unknownId}}"] }
+
+### [UC3][EDGE] Bulk — lẫn 1 sự kiện ĐANG DIỄN RA  -> 400, KHÔNG xoá gì (B vẫn còn)
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "{{delCId}}", "{{ongoingId}}"] }
+
+### [UC3][EDGE] Bulk — lẫn 1 sự kiện ĐÃ KẾT THÚC  -> 400, KHÔNG xoá gì
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "{{endedId}}"] }
+
+### [UC3][EDGE] Bulk — MEMBER  -> 403
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{member1Token}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}"] }
+
+### [UC3] Xác nhận B vẫn còn sau các lần bulk thất bại  -> 200
+GET {{baseUrl}}/events/{{delBId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3] Bulk delete hợp lệ (B + C)  -> 200 { deletedCount: 2 }
+DELETE {{baseUrl}}/events/bulk
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "ids": ["{{delBId}}", "{{delCId}}"] }
+
+### [UC3] Xác nhận B đã bị xoá  -> 404
+GET {{baseUrl}}/events/{{delBId}}
+Authorization: Bearer {{adminToken}}
+
+### [UC3] Danh sách cuối cùng (Delete A/B/C không còn)  -> 200
+GET {{baseUrl}}/events
+Authorization: Bearer {{adminToken}}
